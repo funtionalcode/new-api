@@ -38,10 +38,35 @@ export function AntigravityUsageCell(props: {
       <Alert variant='destructive' className='max-w-[460px]'>
         <AlertTitle>{t('Error')}</AlertTitle>
         <AlertDescription className='text-xs break-words whitespace-pre-wrap'>
-          {error ||
-            t(
-              'Invalid or incomplete Antigravity quota data. Refresh to view the upstream error.'
-            )}
+          {error
+            ? Array.from(error.matchAll(/^.*$/gm), (match) => {
+                const line = match[0]
+                const validationLink =
+                  /^validation_url: (https:\/\/[^\s]+)$/.exec(line)
+                return (
+                  <span key={match.index}>
+                    {match.index > 0 ? '\n' : null}
+                    {validationLink ? (
+                      <>
+                        {'validation_url: '}
+                        <a
+                          href={validationLink[1]}
+                          target='_blank'
+                          rel='noopener noreferrer'
+                          className='break-all'
+                        >
+                          {validationLink[1]}
+                        </a>
+                      </>
+                    ) : (
+                      line
+                    )}
+                  </span>
+                )
+              })
+            : t(
+                'Invalid or incomplete Antigravity quota data. Refresh to view the upstream error.'
+              )}
         </AlertDescription>
       </Alert>
     )

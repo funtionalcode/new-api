@@ -134,12 +134,13 @@ func TestRefreshCliproxyAntigravityUsageReportsErrorsWithoutFallback(t *testing.
 			stored, err := model.GetCliproxyAuthFileBindingById(1)
 			require.NoError(t, err)
 			assert.Equal(t, "antigravity", stored.Provider)
-			assert.NotContains(t, recorder.Body.String(), "private-validation-token")
 			if tt.wantError != "" {
 				require.False(t, response.Success)
 				assert.Contains(t, response.Message, tt.wantError)
 				assert.Equal(t, response.Message, stored.LastError)
-				assert.NotContains(t, stored.LastError, "private-validation-token")
+				if tt.name == "quota forbidden" {
+					assert.Contains(t, stored.LastError, "https://accounts.google.com/verify?token=private-validation-token")
+				}
 				assert.Empty(t, stored.LastPlanType)
 				assert.Empty(t, stored.LastAntigravityQuota)
 				assert.Equal(t, int64(123), stored.LastRefreshedAt)

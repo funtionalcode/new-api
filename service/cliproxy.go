@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -379,7 +380,13 @@ func cliproxyAPIErrorMessage(prefix string, status int, body map[string]any) str
 		Status  string `json:"status"`
 		Message string `json:"message"`
 		Details []struct {
-			Reason string `json:"reason"`
+			Reason   string `json:"reason"`
+			Metadata struct {
+				ValidationURL string `json:"validation_url"`
+			} `json:"metadata"`
+			Links []struct {
+				URL string `json:"url"`
+			} `json:"links"`
 		} `json:"details"`
 	}
 	if errorBody, ok := body["error"].(map[string]any); ok {
@@ -387,13 +394,21 @@ func cliproxyAPIErrorMessage(prefix string, status int, body map[string]any) str
 	} else if message, ok := body["error"].(string); ok {
 		detail.Message = message
 	}
-	// 只提取可诊断的错误文本，不返回包含验证链接或令牌的 metadata。
+	// 保留验证入口，其他 metadata 仍不返回给客户端。
 	if raw, err := common.Marshal(body); err == nil {
 		_ = common.Unmarshal(raw, &detail)
 	}
 	candidates := []string{detail.Status}
+	var validationURLs []string
 	for _, item := range detail.Details {
 		candidates = append(candidates, item.Reason)
+		validationURLs = append(validationURLs, item.Metadata.ValidationURL)
+		for _, link := range item.Links {
+			validationURLs = append(validationURLs, link.URL)
+		}
+	}
+	if slices.Contains(candidates, "VALIDATION_REQUIRED") || strings.Contains(strings.ToLower(detail.Message), "verify") {
+		validationURLs = append(validationURLs, cliproxyVerificationURLPattern.FindAllString(detail.Message, -1)...)
 	}
 	candidates = append(candidates, detail.Message)
 	for _, item := range candidates {
@@ -406,8 +421,22 @@ func cliproxyAPIErrorMessage(prefix string, status int, body map[string]any) str
 		}
 		parts = append(parts, item)
 	}
-	return strings.Join(parts, "; ")
+	message := strings.Join(parts, "; ")
+	var included []string
+	for _, rawURL := range validationURLs {
+		rawURL = strings.TrimSpace(rawURL)
+		parsed, err := url.Parse(rawURL)
+		if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil || slices.Contains(included, rawURL) {
+			continue
+		}
+		included = append(included, rawURL)
+		// 验证链接的查询参数属于可操作入口，不能脱敏或按错误文本长度截断。
+		message += "\nvalidation_url: " + rawURL
+	}
+	return message
 }
+
+var cliproxyVerificationURLPattern = regexp.MustCompile(`https://[^\s<>"']+`)
 
 type cliproxyHTTPStatusError struct {
 	message    string

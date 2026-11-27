@@ -201,8 +201,9 @@ describe('Antigravity 额度展示', () => {
   )
 
   test('刷新失败直接显示具体原因，不显示上次成功的额度和套餐', () => {
-    const error =
-      '刷新额度失败，上游状态码: 403; PERMISSION_DENIED; VALIDATION_REQUIRED; Verify your account to continue.'
+    const validationUrl =
+      'https://accounts.google.com/verify?token=verification-token&continue=%2Faccount'
+    const error = `刷新额度失败，上游状态码: 403; PERMISSION_DENIED; VALIDATION_REQUIRED; Verify your account to continue.\nvalidation_url: ${validationUrl}`
     render(
       <AntigravityUsageCell
         binding={{
@@ -215,10 +216,33 @@ describe('Antigravity 额度展示', () => {
         }}
       />
     )
-    expect(screen.getByRole('alert')).toHaveTextContent(error)
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      error.replace('\n', ' ')
+    )
+    expect(screen.getByRole('link', { name: validationUrl })).toHaveAttribute(
+      'href',
+      validationUrl
+    )
+    expect(screen.getByRole('link', { name: validationUrl })).toHaveAttribute(
+      'rel',
+      'noopener noreferrer'
+    )
     expect(screen.queryByText('No quota data')).not.toBeInTheDocument()
     expect(screen.queryByText('Pro')).not.toBeInTheDocument()
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+  })
+
+  test('非 HTTPS 验证入口保留为文字，不生成可执行链接', () => {
+    render(
+      <AntigravityUsageCell
+        binding={{
+          last_error:
+            'VALIDATION_REQUIRED\nvalidation_url: javascript:alert(1)',
+        }}
+      />
+    )
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('VALIDATION_REQUIRED')
   })
 
   test('有成功刷新时间却没有额度时显示错误，未刷新时保持空状态', () => {

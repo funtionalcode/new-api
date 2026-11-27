@@ -2,8 +2,10 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -216,6 +218,7 @@ func TestCliproxyAPIClientCallAPIRejectsInnerErrorStatus(t *testing.T) {
 }
 
 func TestCliproxyAPIClientCallAPIPreservesForbiddenDetails(t *testing.T) {
+	longURL := "https://accounts.google.com/verify?token=" + strings.Repeat("a", 700) + "&continue=%2Faccount"
 	for _, tt := range []struct {
 		name, body, want string
 		status           int
@@ -225,6 +228,10 @@ func TestCliproxyAPIClientCallAPIPreservesForbiddenDetails(t *testing.T) {
 		{"管理接口拒绝", `{"error":"management access denied"}`, "403; management access denied", http.StatusForbidden},
 		{"错误缺少正文", `{"status_code":403,"body":{}}`, "403", http.StatusOK},
 		{"错误包含验证链接", `{"status_code":403,"body":{"error":{"message":"Verify at https://accounts.google.com/verify?token=private-validation-token"}}}`, "Verify at https://accounts.google.com", http.StatusOK},
+		{"长验证链接保留完整参数", fmt.Sprintf(`{"status_code":403,"body":{"error":{"details":[{"reason":"VALIDATION_REQUIRED","metadata":{"validation_url":%q,"access_token":"unrelated-secret"}}]}}}`, longURL), longURL, http.StatusOK},
+		{"帮助链接", `{"status_code":403,"body":{"error":{"details":[{"links":[{"url":"https://accounts.google.com/verify?token=help-token"}]}]}}}`, "validation_url: https://accounts.google.com/verify?token=help-token", http.StatusOK},
+		{"危险验证链接", `{"status_code":403,"body":{"error":{"details":[{"reason":"VALIDATION_REQUIRED","metadata":{"validation_url":"javascript:alert(1)"}}]}}}`, "VALIDATION_REQUIRED", http.StatusOK},
+		{"普通错误仍脱敏", `{"status_code":403,"body":{"error":{"message":"Failed at https://example.com/api?token=unrelated-secret"}}}`, "Failed at https://example.com", http.StatusOK},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var hits atomic.Int32
@@ -238,8 +245,11 @@ func TestCliproxyAPIClientCallAPIPreservesForbiddenDetails(t *testing.T) {
 			require.NoError(t, err)
 			_, err = client.CallAPI(context.Background(), CliproxyAPICallRequest{AuthIndex: "ag", Method: http.MethodPost, URL: "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary"})
 			require.ErrorContains(t, err, tt.want)
-			require.NotContains(t, err.Error(), "private-validation-token")
-			require.NotContains(t, err.Error(), "validation_url")
+			require.NotContains(t, err.Error(), "unrelated-secret")
+			require.NotContains(t, err.Error(), "javascript:")
+			if tt.name == "上游对象错误" || tt.name == "错误包含验证链接" {
+				require.Contains(t, err.Error(), "https://accounts.google.com/verify?token=private-validation-token")
+			}
 			require.Equal(t, int32(1), hits.Load())
 		})
 	}
