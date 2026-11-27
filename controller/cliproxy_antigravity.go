@@ -138,11 +138,14 @@ func extractCliproxyAntigravityUsage(body map[string]any) (cliproxyUsageRefreshB
 			buckets[bucket.BucketID] = cliproxyAntigravityQuotaBucket{BucketID: bucket.BucketID, RemainingFraction: fraction, ResetAt: resetAt, Disabled: bucket.Disabled}
 		}
 	}
-	ordered := make([]cliproxyAntigravityQuotaBucket, 0, 4)
+	if len(buckets) == 0 {
+		return cliproxyUsageRefreshBody{}, fmt.Errorf("Antigravity 刷新结果缺少额度窗口")
+	}
+	ordered := make([]cliproxyAntigravityQuotaBucket, 0, len(buckets))
 	for _, id := range []string{"gemini-5h", "gemini-weekly", "3p-5h", "3p-weekly"} {
 		bucket, ok := buckets[id]
 		if !ok {
-			return cliproxyUsageRefreshBody{}, fmt.Errorf("Antigravity 刷新结果缺少额度窗口: %s", id)
+			continue
 		}
 		ordered = append(ordered, bucket)
 	}

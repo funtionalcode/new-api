@@ -98,9 +98,11 @@ func TestRefreshCliproxyAntigravityUsageReportsErrorsWithoutFallback(t *testing.
 	for _, tt := range []struct {
 		name, quota, plan, wantError string
 		wantCalls                    int
+		wantIDs                      []string
+		wantRemaining                []float64
 	}{
 		{name: "current summary string body and plan", quota: validQuota, plan: validPlan, wantCalls: 2},
-		{name: "partial summary rejected without model API fallback", quota: thirdPartyQuota, plan: validPlan, wantError: "缺少额度窗口: gemini-5h", wantCalls: 1},
+		{name: "partial summary refreshes without model API fallback", quota: thirdPartyQuota, plan: validPlan, wantCalls: 2, wantIDs: []string{"3p-5h", "3p-weekly"}, wantRemaining: []float64{0, 1}},
 		{name: "quota forbidden", quota: `{"status_code":403,"body":{"error":{"status":"PERMISSION_DENIED","message":"Verify your account to continue.","details":[{"reason":"VALIDATION_REQUIRED","metadata":{"validation_url":"https://accounts.google.com/verify?token=private-validation-token"}}]}}}`, plan: validPlan, wantError: "403; PERMISSION_DENIED; VALIDATION_REQUIRED; Verify your account to continue.", wantCalls: 1},
 		{name: "invalid quota", quota: `{"status_code":200,"body":{"groups":[{"buckets":[{"bucketId":"gemini-5h"}]}]}}`, plan: validPlan, wantError: "gemini-5h", wantCalls: 1},
 		{name: "wrong provider format", quota: `{"status_code":200,"body":{"plan_type":"pro"}}`, plan: validPlan, wantError: "Antigravity", wantCalls: 1},
@@ -148,15 +150,17 @@ func TestRefreshCliproxyAntigravityUsageReportsErrorsWithoutFallback(t *testing.
 			assert.Empty(t, response.Data.LastError)
 			var buckets []cliproxyAntigravityQuotaBucket
 			require.NoError(t, common.UnmarshalJsonStr(response.Data.LastAntigravityQuota, &buckets))
-			require.Len(t, buckets, 4)
-			for i, id := range []string{"gemini-5h", "gemini-weekly", "3p-5h", "3p-weekly"} {
+			wantIDs, wantRemaining := tt.wantIDs, tt.wantRemaining
+			if wantIDs == nil {
+				wantIDs = []string{"gemini-5h", "gemini-weekly", "3p-5h", "3p-weekly"}
+				wantRemaining = []float64{1, 0.95260817, 1, 1}
+			}
+			require.Len(t, buckets, len(wantIDs))
+			for i, id := range wantIDs {
 				assert.Equal(t, id, buckets[i].BucketID)
 				require.NotNil(t, buckets[i].RemainingFraction)
+				assert.Equal(t, wantRemaining[i], *buckets[i].RemainingFraction)
 			}
-			assert.Equal(t, 1.0, *buckets[0].RemainingFraction)
-			assert.Equal(t, 0.95260817, *buckets[1].RemainingFraction)
-			assert.Equal(t, 1.0, *buckets[2].RemainingFraction)
-			assert.Equal(t, 1.0, *buckets[3].RemainingFraction)
 			assert.Equal(t, response.Data.LastPlanType, stored.LastPlanType)
 			assert.Equal(t, response.Data.LastAntigravityQuota, stored.LastAntigravityQuota)
 			assert.Greater(t, stored.LastRefreshedAt, int64(123))

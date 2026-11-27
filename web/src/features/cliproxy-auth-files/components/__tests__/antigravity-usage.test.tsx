@@ -118,9 +118,6 @@ describe('Antigravity 额度展示', () => {
       ...currentQuota.slice(1),
     ]),
     JSON.stringify([currentQuota[1], ...currentQuota.slice(1)]),
-    JSON.stringify(currentQuota.slice(0, 1)),
-    JSON.stringify(currentQuota.slice(0, 2)),
-    JSON.stringify(currentQuota.slice(2)),
     JSON.stringify([
       { bucket_id: 'gemini-shared', remaining_fraction: 1, reset_at: 0 },
       ...currentQuota.slice(2),
@@ -143,6 +140,63 @@ describe('Antigravity 额度展示', () => {
       expect(screen.queryByText('Unavailable')).not.toBeInTheDocument()
       expect(screen.queryByText('Pro')).not.toBeInTheDocument()
       expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+    }
+  )
+
+  test.each([
+    {
+      name: 'Gemini 缺少 5 小时窗口',
+      quota: currentQuota.slice(1),
+      primaryCount: 1,
+      primaryGroup: 'Gemini Models',
+    },
+    {
+      name: '仅返回 Gemini 窗口',
+      quota: currentQuota.slice(0, 2),
+      primaryCount: 2,
+      primaryGroup: 'Gemini Models',
+    },
+    {
+      name: '仅返回第三方窗口',
+      quota: currentQuota.slice(2),
+      primaryCount: 2,
+      primaryGroup: 'Claude and GPT models',
+    },
+    {
+      name: '仅返回单个窗口',
+      quota: currentQuota.slice(0, 1),
+      primaryCount: 1,
+      primaryGroup: 'Gemini Models',
+    },
+  ])(
+    '$name 时展示真实窗口，不补齐缺失额度',
+    async ({ quota, primaryCount, primaryGroup }) => {
+      const user = userEvent.setup()
+      render(
+        <AntigravityUsageCell
+          binding={{
+            last_error: '',
+            last_plan_type: 'Google AI Pro',
+            last_antigravity_quota: JSON.stringify(quota),
+          }}
+        />
+      )
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(screen.getByText('Pro')).toBeInTheDocument()
+      expect(screen.getAllByRole('progressbar')).toHaveLength(primaryCount)
+      for (const bar of screen.getAllByRole('progressbar')) {
+        expect(bar).toHaveAccessibleName(new RegExp(primaryGroup))
+      }
+      await user.hover(screen.getByRole('button', { name: 'Antigravity' }))
+      const details = within(await screen.findByRole('tooltip'))
+      expect(details.getAllByText(/^Reset:/)).toHaveLength(quota.length)
+      if (!quota.some((bucket) => bucket.bucket_id === 'gemini-5h')) {
+        expect(
+          screen.queryByRole('progressbar', {
+            name: 'Gemini Models 5-Hour Window Used',
+          })
+        ).not.toBeInTheDocument()
+      }
     }
   )
 

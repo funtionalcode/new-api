@@ -36,7 +36,7 @@ export function parseAntigravityQuota(
         (bucket.disabled === undefined || bucket.disabled === false)
       )
     })
-    if (!valid || value.length !== 4) {
+    if (!valid || value.length === 0) {
       return null
     }
     return value

@@ -92,8 +92,6 @@ func TestExtractAntigravityUsageHandlesUnavailableAndInvalidBuckets(t *testing.T
 		{"disabled", `{"groups":[{"buckets":[{"bucketId":"gemini-5h","disabled":true}]}]}`, "已禁用"},
 		{"unknown remaining", `{"groups":[{"buckets":[{"bucketId":"gemini-5h"}]}]}`, "缺少剩余额度"},
 		{"nested fraction", strings.Replace(cliproxyAntigravityQuotaSummaryFixture, `"remainingFraction":0.95260817`, `"remaining":{"remainingFraction":0.95260817}`, 1), "缺少剩余额度: gemini-weekly"},
-		{"single Gemini window", `{"groups":[{"buckets":[{"bucketId":"gemini-5h","remainingFraction":0.5}]}]}`, "缺少额度窗口: gemini-weekly"},
-		{"only third-party windows", `{"groups":[{"buckets":[{"bucketId":"3p-5h","remainingFraction":0.5},{"bucketId":"3p-weekly","remainingFraction":1}]}]}`, "缺少额度窗口: gemini-5h"},
 		{"duplicate window", `{"groups":[{"buckets":[{"bucketId":"gemini-5h","remainingFraction":0.5},{"bucketId":"gemini-5h","remainingFraction":0.4}]}]}`, "窗口重复"},
 		{"empty", `{"groups":[]}`, "缺少额度窗口"},
 		{"unknown windows only", `{"groups":[{"buckets":[{"bucketId":"future-5h","remainingFraction":1}]}]}`, "缺少额度窗口"},
@@ -106,6 +104,33 @@ func TestExtractAntigravityUsageHandlesUnavailableAndInvalidBuckets(t *testing.T
 			require.NoError(t, common.UnmarshalJsonStr(tt.body, &body))
 			_, err := extractCliproxyAntigravityUsage(body)
 			require.ErrorContains(t, err, tt.wantError)
+		})
+	}
+}
+
+func TestExtractAntigravityUsagePreservesOnlyReturnedWindows(t *testing.T) {
+	for _, tt := range []struct {
+		name, body string
+		wantIDs    []string
+		wantValues []float64
+	}{
+		{"missing Gemini five hour window", `{"groups":[{"buckets":[{"bucketId":"gemini-weekly","remainingFraction":0.9123608}]},{"buckets":[{"bucketId":"3p-weekly","remainingFraction":1},{"bucketId":"3p-5h","remainingFraction":1}]}]}`, []string{"gemini-weekly", "3p-5h", "3p-weekly"}, []float64{0.9123608, 1, 1}},
+		{"single exhausted window", `{"groups":[{"buckets":[{"bucketId":"gemini-5h","remainingFraction":0}]}]}`, []string{"gemini-5h"}, []float64{0}},
+		{"only third party windows", `{"groups":[{"buckets":[{"bucketId":"3p-weekly","remainingFraction":1},{"bucketId":"3p-5h","remainingFraction":0.5}]}]}`, []string{"3p-5h", "3p-weekly"}, []float64{0.5, 1}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var body map[string]any
+			require.NoError(t, common.UnmarshalJsonStr(tt.body, &body))
+			usage, err := extractCliproxyAntigravityUsage(body)
+			require.NoError(t, err)
+			var buckets []cliproxyAntigravityQuotaBucket
+			require.NoError(t, common.UnmarshalJsonStr(usage.AntigravityQuota, &buckets))
+			require.Len(t, buckets, len(tt.wantIDs))
+			for i, bucket := range buckets {
+				assert.Equal(t, tt.wantIDs[i], bucket.BucketID)
+				require.NotNil(t, bucket.RemainingFraction)
+				assert.Equal(t, tt.wantValues[i], *bucket.RemainingFraction)
+			}
 		})
 	}
 }
