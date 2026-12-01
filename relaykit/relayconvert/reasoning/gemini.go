@@ -56,7 +56,7 @@ func geminiCapabilitiesFor(model string) geminiCapabilities {
 		return geminiCapabilities{kind: geminiThinkingBudget, supportsDisable: true, minBudget: 512, maxBudget: 24576}
 	case strings.HasPrefix(model, "gemini-2.5-"):
 		return geminiCapabilities{kind: geminiThinkingBudget, supportsDisable: true, maxBudget: 24576}
-	case strings.HasPrefix(model, "gemini-3"), strings.HasPrefix(model, "gemini-4-argon"):
+	case strings.HasPrefix(model, "gemini-3"), strings.HasPrefix(model, "gemini-4-"):
 		return geminiCapabilities{kind: geminiThinkingLevel}
 	default:
 		return geminiCapabilities{}
@@ -514,11 +514,18 @@ func geminiLevelForEffort(model string, effort Effort) (string, error) {
 			return string(EffortLow), nil
 		}
 		return string(EffortHigh), nil
+	case strings.HasPrefix(model, "gemini-4-"):
+		switch effort {
+		case EffortMinimal:
+			return string(EffortLow), nil
+		case EffortXHigh, EffortMax:
+			if strings.HasPrefix(model, "gemini-4-neon") || strings.HasPrefix(model, "gemini-4-hydrogen") {
+				return string(EffortXHigh), nil
+			}
+			return string(EffortHigh), nil
+		}
 	case strings.HasPrefix(model, "gemini-3.1-pro"), model == "gemini-pro-latest",
-		strings.HasPrefix(model, "gemini-3.7-flash"),
-		strings.HasPrefix(model, "gemini-3.8-flash"),
-		strings.HasPrefix(model, "gemini-4-argon"):
-		// 这些型号的最低思考等级为 low，跨协议转换时将 minimal 映射到该等级。
+		strings.HasPrefix(model, "gemini-3.7-flash"), strings.HasPrefix(model, "gemini-3.8-flash"):
 		if effort == EffortMinimal {
 			return string(EffortLow), nil
 		}

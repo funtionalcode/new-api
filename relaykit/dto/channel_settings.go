@@ -24,10 +24,10 @@ type ChannelSettings struct {
 	ResponsesWebSocketEnabled bool                     `json:"responses_websocket_enabled,omitempty"`
 	SystemPrompt              string                   `json:"system_prompt,omitempty"`
 	SystemPromptOverride      bool                     `json:"system_prompt_override,omitempty"`
-	// TaskExtendPluginKeys lists the task plugins a New API channel (type 60)
+	// TaskExtendPluginKeys lists the task plugins a New API channel (type 62)
 	// is extended with. The upstream gateway may host many plugins, so the
 	// channel serves every listed plugin's models while the request still pins
-	// the executing plugin. TaskPluginKey remains the single type-61 binding
+	// the executing plugin. TaskPluginKey remains the single type-64 binding
 	// and stays valid on a New API channel as well.
 	TaskExtendPluginKeys       []string `json:"task_extend_plugin_keys,omitempty"`
 	CursorAgentSerialExecution bool     `json:"cursor_agent_serial_execution,omitempty"`
@@ -148,9 +148,13 @@ type ChannelOtherSettings struct {
 	// rejection. Empty follows the default allow policy. Accepted values:
 	// "", "allow", "safe", "strict".
 	ToolLossPolicy string `json:"tool_loss_policy,omitempty"`
-	// PluginConfig is the config a type-61 channel gives its plugin, checked
+	// PluginConfig is the config a type-64 channel gives its plugin, checked
 	// against the plugin's meta.channelConfig when the channel is saved.
 	PluginConfig json.RawMessage `json:"plugin_config,omitempty"`
+	// PluginRoutes switches relay routes of a type-64 channel's plugin on or
+	// off, keyed by route (see pluginkit.RelayRouteKey). Only entries that
+	// differ from the route's default are kept.
+	PluginRoutes map[string]bool `json:"plugin_routes,omitempty"`
 }
 
 func (s *ChannelOtherSettings) IsOpenRouterEnterprise() bool {
@@ -184,10 +188,12 @@ const (
 	advancedCustomConverterOpenAIResponsesToGemini     = "openai_responses_to_gemini_generate_content"
 	advancedCustomConverterGeminiContentToOpenAIChat   = "gemini_generate_content_to_openai_chat_completions"
 	advancedCustomConverterOpenAIChatToGeminiContent   = "openai_chat_completions_to_gemini_generate_content"
-	// Same values as relayconvert.ConverterClaudeMessagesToOpenAIResponses and
-	// relayconvert.ConverterGeminiContentToOpenAIResponses.
+	// Same values as relayconvert.ConverterClaudeMessagesToOpenAIResponses,
+	// relayconvert.ConverterGeminiContentToOpenAIResponses and
+	// relayconvert.ConverterOpenAIResponsesToClaudeMessages.
 	advancedCustomConverterClaudeMessagesToOpenAIResponses = "claude_messages_to_openai_responses"
 	advancedCustomConverterGeminiContentToOpenAIResponses  = "gemini_generate_content_to_openai_responses"
+	advancedCustomConverterOpenAIResponsesToClaudeMessages = "openai_responses_to_claude_messages"
 )
 
 const (
@@ -479,6 +485,7 @@ func IsAdvancedCustomConverterAllowed(converter string) bool {
 		advancedCustomConverterOpenAIChatToOpenAIResponses,
 		advancedCustomConverterOpenAIResponsesToOpenAIChat,
 		advancedCustomConverterOpenAIResponsesToGemini,
+		advancedCustomConverterOpenAIResponsesToClaudeMessages,
 		advancedCustomConverterGeminiContentToOpenAIChat,
 		advancedCustomConverterOpenAIChatToGeminiContent,
 		advancedCustomConverterClaudeMessagesToOpenAIResponses,
@@ -688,11 +695,9 @@ func validateAdvancedCustomConverterPath(index int, incomingPath string, convert
 		if incomingPath == "/v1/chat/completions" {
 			return nil
 		}
-	case advancedCustomConverterOpenAIResponsesToOpenAIChat:
-		if incomingPath == "/v1/responses" {
-			return nil
-		}
-	case advancedCustomConverterOpenAIResponsesToGemini:
+	case advancedCustomConverterOpenAIResponsesToOpenAIChat,
+		advancedCustomConverterOpenAIResponsesToGemini,
+		advancedCustomConverterOpenAIResponsesToClaudeMessages:
 		if incomingPath == "/v1/responses" {
 			return nil
 		}
