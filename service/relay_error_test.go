@@ -24,6 +24,50 @@ import (
 	"gorm.io/gorm"
 )
 
+func TestRelayLogErrorSource(t *testing.T) {
+	common.OptionMapRWMutex.Lock()
+	previous := common.OptionMap
+	common.OptionMap = map[string]string{"CliproxyAPIBaseURL": "https://gateway.example/cpa/"}
+	common.OptionMapRWMutex.Unlock()
+	t.Cleanup(func() {
+		common.OptionMapRWMutex.Lock()
+		common.OptionMap = previous
+		common.OptionMapRWMutex.Unlock()
+	})
+	for _, tc := range []struct {
+		name        string
+		target      string
+		trace       string
+		insecureTLS bool
+		code        types.ErrorCode
+		want        string
+	}{
+		{name: "local model rejection", code: types.ErrorCodeAccessDenied, want: "new_api"},
+		{name: "connection failure without response", code: types.ErrorCodeDoRequestFailed, want: "new_api"},
+		{name: "upstream without captured response", code: types.ErrorCodeBadResponseStatusCode, want: "unknown"},
+		{name: "CPA forwarded a response", target: "http://proxy.example/v1/images/generations", trace: "trace", code: types.ErrorCodeBadResponseStatusCode, want: "cpa"},
+		{name: "configured CPA answered before selecting credentials", target: "https://gateway.example/cpa/v1/images/generations", code: types.ErrorCodeBadResponseStatusCode, want: "cpa"},
+		{name: "unrelated route on the CPA host", target: "https://gateway.example/cpa-other/v1/images/generations", code: types.ErrorCodeBadResponseStatusCode, want: "upstream"},
+		{name: "official host answered directly", target: "https://api.openai.com/v1/images/generations", code: types.ErrorCodeBadResponseStatusCode, want: "official"},
+		{name: "official hostname with TLS verification disabled", target: "https://api.openai.com/v1/images/generations", insecureTLS: true, code: types.ErrorCodeBadResponseStatusCode, want: "upstream"},
+		{name: "custom host is not official", target: "https://api.openai.com.example/v1/images/generations", code: types.ErrorCodeBadResponseStatusCode, want: "upstream"},
+		{name: "local failure after CPA answered", target: "http://proxy.example", trace: "trace", code: types.ErrorCodeInvalidRequest, want: "new_api"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			if tc.target != "" {
+				request, err := http.NewRequest(http.MethodPost, tc.target, nil)
+				require.NoError(t, err)
+				response := &http.Response{Request: request, Header: make(http.Header)}
+				response.Header.Set("X-CPA-TRACE-ID", tc.trace)
+				CaptureUpstreamResponseSource(c, response, tc.insecureTLS)
+			}
+			apiErr := types.NewErrorWithStatusCode(errors.New("fixture error"), tc.code, http.StatusForbidden)
+			assert.Equal(t, tc.want, relayLogErrorSource(c, apiErr))
+		})
+	}
+}
+
 func TestShouldRetryRelayErrorHonorsChannelPinOnChannelError(t *testing.T) {
 	err := types.NewError(errors.New("channel failed"), types.ErrorCodeChannelNoAvailableKey)
 	for _, test := range []struct {

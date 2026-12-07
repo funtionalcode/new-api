@@ -52,6 +52,8 @@ const (
 	// request, which differs from the base URL for absolute Advanced Custom routes
 	// and for adaptors that build official endpoints themselves.
 	ContextKeyUpstreamRequestOrigin ContextKey = "upstream_request_origin"
+	// ContextKeyUpstreamResponseSource holds the responder for this relay attempt.
+	ContextKeyUpstreamResponseSource ContextKey = "upstream_response_source"
 
 	ContextKeyAutoGroup           ContextKey = "auto_group"
 	ContextKeyAutoGroupIndex      ContextKey = "auto_group_index"

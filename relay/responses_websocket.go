@@ -959,7 +959,7 @@ func (s *responsesWSSession) lockChannel(c *gin.Context, channel *appmodel.Chann
 		appconstant.ContextKeyChannelParamOverride, appconstant.ContextKeyChannelHeaderOverride, appconstant.ContextKeyChannelOrganization,
 		appconstant.ContextKeyChannelAutoBan, appconstant.ContextKeyChannelModelMapping, appconstant.ContextKeyChannelStatusCodeMapping,
 		appconstant.ContextKeyChannelIsMultiKey, appconstant.ContextKeyChannelMultiKeyIndex, appconstant.ContextKeyChannelKey, appconstant.ContextKeyChannelBaseUrl,
-		appconstant.ContextKeyUpstreamRequestOrigin, appconstant.ContextKeyProviderPlugin,
+		appconstant.ContextKeyUpstreamRequestOrigin, appconstant.ContextKeyUpstreamResponseSource, appconstant.ContextKeyProviderPlugin,
 	} {
 		if value, ok := c.Get(string(key)); ok {
 			s.lockedContext[key] = value

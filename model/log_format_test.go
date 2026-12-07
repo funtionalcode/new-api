@@ -41,6 +41,8 @@ func TestUpstreamErrorLogVisibilityIsRoleSeparated(t *testing.T) {
 	other := NewLogOther()
 	other.SetPublic("error_code", "internal_error")
 	other.SetAdmin("upstream_error", upstreamError)
+	assert.False(t, other.SetPublic("error_source", "official"))
+	other.SetAdmin("error_source", "cpa")
 	for _, tc := range []struct {
 		name    string
 		format  func([]*Log)
@@ -66,6 +68,7 @@ func TestUpstreamErrorLogVisibilityIsRoleSeparated(t *testing.T) {
 			adminInfo, ok := parsed["admin_info"].(map[string]any)
 			require.True(t, ok)
 			assert.Equal(t, upstreamError, adminInfo["upstream_error"])
+			assert.Equal(t, "cpa", adminInfo["error_source"])
 		})
 	}
 }
@@ -129,6 +132,7 @@ func TestLegacyLogOtherVisibilityIsRoleSeparated(t *testing.T) {
 		"channel_name":  "legacy-secret-channel",
 		"channel_type":  1,
 		"reject_reason": "legacy-policy-rejection",
+		"error_source":  "cpa",
 		"admin_info": map[string]any{
 			"existing_admin_field": "preserved",
 		},
@@ -161,6 +165,7 @@ func TestLegacyLogOtherVisibilityIsRoleSeparated(t *testing.T) {
 			"channel_name",
 			"channel_type",
 			"reject_reason",
+			"error_source",
 			"admin_info",
 			"root_info",
 			"audit_info",
@@ -184,6 +189,8 @@ func TestLegacyLogOtherVisibilityIsRoleSeparated(t *testing.T) {
 		require.True(t, ok)
 		assert.Equal(t, "preserved", adminInfo["existing_admin_field"])
 		assert.Equal(t, "legacy-policy-rejection", adminInfo["reject_reason"])
+		assert.Equal(t, "cpa", adminInfo["error_source"])
+		assert.NotContains(t, parsed, "error_source")
 	})
 
 	t.Run("root", func(t *testing.T) {

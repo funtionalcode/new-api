@@ -647,6 +647,20 @@ export function DetailsDialog(props: DetailsDialogProps) {
   const isConsume = props.log.type === 2
   const isTopup = props.log.type === 1
   const isManage = props.log.type === 3
+  const isError = props.log.type === 5
+  // Legacy gateway rejections have no upstream channel or request ID.
+  const errorSource =
+    other?.admin_info?.error_source ??
+    (other?.error_type === 'new_api_error' &&
+    props.log.channel === 0 &&
+    !props.log.upstream_request_id
+      ? 'new_api'
+      : 'unknown')
+  let errorSourceLabel = t('Unknown')
+  if (errorSource === 'new_api') errorSourceLabel = t('New API')
+  if (errorSource === 'cpa') errorSourceLabel = t('CPA upstream')
+  if (errorSource === 'official') errorSourceLabel = t('Official upstream')
+  if (errorSource === 'upstream') errorSourceLabel = t('Upstream')
   const isSubscription = other?.billing_source === 'subscription'
   const isWebsocket = isWebsocketLog(other)
   const isTieredBilling =
@@ -840,6 +854,14 @@ export function DetailsDialog(props: DetailsDialogProps) {
               value={props.log.upstream_request_id}
               mono
             />
+          )}
+
+          {props.isAdmin && isError && (
+            <DetailRow label={t('Error source')} value={errorSourceLabel} />
+          )}
+
+          {props.isAdmin && props.log.user_id > 0 && (
+            <DetailRow label={t('User ID')} value={String(props.log.user_id)} />
           )}
 
           {props.isAdmin && props.log.channel > 0 && (

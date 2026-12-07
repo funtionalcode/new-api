@@ -32,7 +32,8 @@ const queryClients: QueryClient[] = []
 function renderDetails(
   other: Record<string, unknown>,
   isAdmin = true,
-  isRoot = false
+  isRoot = false,
+  overrides: Partial<UsageLog> = {}
 ): void {
   const log: UsageLog = {
     id: 1,
@@ -57,6 +58,7 @@ function renderDetails(
     other: JSON.stringify(other),
     request_id: 'req-1',
     upstream_request_id: '',
+    ...overrides,
   }
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -83,6 +85,41 @@ afterEach(() => {
 })
 
 describe('usage log upstream error', () => {
+  test.each([
+    ['new_api', 'New API'],
+    ['cpa', 'CPA upstream'],
+    ['official', 'Official upstream'],
+    ['upstream', 'Upstream'],
+    ['unexpected', 'Unknown'],
+  ])('shows the recorded source %s to an administrator', (source, label) => {
+    renderDetails({ admin_info: { error_source: source } }, true)
+
+    expect(screen.getByText('Error source')).toBeVisible()
+    expect(screen.getByText(label)).toBeVisible()
+  })
+
+  test('hides error attribution from a regular user even if metadata is supplied', () => {
+    renderDetails({ admin_info: { error_source: 'cpa' } }, false)
+
+    expect(screen.queryByText('Error source')).not.toBeInTheDocument()
+    expect(screen.queryByText('CPA upstream')).not.toBeInTheDocument()
+    expect(screen.queryByText('User ID')).not.toBeInTheDocument()
+    expect(screen.getByText(publicError)).toBeVisible()
+  })
+
+  test('identifies a legacy gateway rejection that never reached a channel', () => {
+    renderDetails({ error_type: 'new_api_error' }, true, false, { channel: 0 })
+
+    expect(screen.getByText('New API')).toBeVisible()
+    expect(screen.getByText('User ID')).toBeVisible()
+  })
+
+  test('does not mistake a legacy channel error for a gateway rejection', () => {
+    renderDetails({ error_type: 'new_api_error' }, true)
+
+    expect(screen.getByText('Unknown')).toBeVisible()
+  })
+
   test.each([false, true])(
     'shows the upstream error separately from public content for admin with root=%s',
     (isRoot) => {

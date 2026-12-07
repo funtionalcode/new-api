@@ -32,6 +32,50 @@ func TestNewTaskAPIRequestInheritsClientCancellation(t *testing.T) {
 	require.ErrorIs(t, upstream.Context().Err(), context.Canceled)
 }
 
+func TestCPAUserLogHeaderDoesNotLeaveConfiguredGateway(t *testing.T) {
+	t.Setenv("CPA_NEW_API_LOG_SECRET", "fixture-secret")
+	appcommon.OptionMapRWMutex.Lock()
+	previous := appcommon.OptionMap
+	appcommon.OptionMap = map[string]string{"CliproxyAPIBaseURL": "https://gateway.example/cpa"}
+	appcommon.OptionMapRWMutex.Unlock()
+	t.Cleanup(func() {
+		appcommon.OptionMapRWMutex.Lock()
+		appcommon.OptionMap = previous
+		appcommon.OptionMapRWMutex.Unlock()
+	})
+	for _, tc := range []struct {
+		target string
+		host   string
+		userID int
+		want   bool
+	}{
+		{target: "https://gateway.example/cpa/v1/chat/completions", userID: 42, want: true},
+		{target: "wss://gateway.example/cpa/v1/responses", userID: 42, want: true},
+		{target: "https://gateway.example/cpa/../outside", userID: 42},
+		{target: "https://gateway.example/cpa/v1/responses", host: "other.example", userID: 42},
+		{target: "https://gateway.example/cpa/v1/responses"},
+		{target: "https://api.openai.com/v1/chat/completions", userID: 42},
+	} {
+		t.Run(tc.target+tc.host, func(t *testing.T) {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Set(string(constant.ContextKeyUserId), tc.userID)
+			c.Set(appcommon.RequestIdKey, "gateway-request")
+			target, err := url.Parse(tc.target)
+			require.NoError(t, err)
+			headers := http.Header{"x-new-api-log-user": {"forged"}, "X-New-Api-User-Id": {"99"}}
+			applyCPAUserLogHeader(c, target, tc.host, headers)
+			assert.NotContains(t, headers, "x-new-api-log-user")
+			assert.Empty(t, headers.Get("X-New-Api-User-Id"))
+			if tc.want {
+				assert.Equal(t, "42.528a7d1b018c96d199268c815744dbf6475acb737f5d2ab7b401974cbcee1fc4", headers.Get("X-New-Api-Log-User"))
+				assert.Equal(t, "gateway-request", headers.Get(appcommon.RequestIdKey))
+			} else {
+				assert.Empty(t, headers.Get("X-New-Api-Log-User"))
+			}
+		})
+	}
+}
+
 func TestProcessHeaderOverride_ChannelTestSkipsPassthroughRules(t *testing.T) {
 	t.Parallel()
 

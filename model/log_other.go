@@ -23,6 +23,7 @@ var legacySensitiveLogOtherKeys = []string{
 	"channel_name",
 	"channel_type",
 	"reject_reason",
+	"error_source",
 }
 
 type logOtherVisibility int
@@ -201,9 +202,8 @@ func (o *LogOther) MarshalJSON() ([]byte, error) {
 	return common.Marshal(o.toMap())
 }
 
-func normalizeLegacyRejectReason(values map[string]json.RawMessage) bool {
-	rejectReason, ok := values["reject_reason"]
-	if !ok {
+func normalizeLegacyAdminFields(values map[string]json.RawMessage) bool {
+	if values["reject_reason"] == nil && values["error_source"] == nil {
 		return false
 	}
 
@@ -214,8 +214,10 @@ func normalizeLegacyRejectReason(values map[string]json.RawMessage) bool {
 	if adminInfo == nil {
 		adminInfo = make(map[string]json.RawMessage)
 	}
-	if _, exists := adminInfo["reject_reason"]; !exists {
-		adminInfo["reject_reason"] = rejectReason
+	for _, key := range []string{"reject_reason", "error_source"} {
+		if original, exists := values[key]; exists && adminInfo[key] == nil {
+			adminInfo[key] = original
+		}
 	}
 	encodedAdminInfo, err := common.Marshal(adminInfo)
 	if err != nil {
@@ -223,6 +225,7 @@ func normalizeLegacyRejectReason(values map[string]json.RawMessage) bool {
 	}
 	values[logOtherAdminInfoKey] = encodedAdminInfo
 	delete(values, "reject_reason")
+	delete(values, "error_source")
 	return true
 }
 
@@ -277,7 +280,7 @@ func formatLogOtherJSON(value string, visibility logOtherVisibility) string {
 			}
 		}
 	} else {
-		changed = normalizeLegacyRejectReason(values)
+		changed = normalizeLegacyAdminFields(values)
 		if visibility == logOtherVisibilityAdmin {
 			if _, exists := values[logOtherRootInfoKey]; exists {
 				delete(values, logOtherRootInfoKey)

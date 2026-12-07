@@ -2,13 +2,18 @@ package channel
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -528,6 +533,29 @@ func applyLocalRequestIDHeaders(c *gin.Context, header http.Header) {
 	}
 }
 
+func applyCPAUserLogHeader(c *gin.Context, target *url.URL, host string, header http.Header) {
+	const signedUserHeader = "X-New-Api-Log-User"
+	for name := range header {
+		if strings.EqualFold(name, signedUserHeader) || strings.EqualFold(name, "X-New-Api-User-Id") {
+			delete(header, name)
+		}
+	}
+	secret := os.Getenv("CPA_NEW_API_LOG_SECRET")
+	userID := c.GetInt(string(appconstant.ContextKeyUserId))
+	requestID := c.GetString(common2.RequestIdKey)
+	if secret == "" || userID <= 0 || requestID == "" {
+		return
+	}
+	if (host != "" && !strings.EqualFold(host, target.Host)) || !service.IsConfiguredCPATarget(target) {
+		return
+	}
+	id := strconv.Itoa(userID)
+	mac := hmac.New(sha256.New, []byte(secret))
+	_, _ = io.WriteString(mac, id+"\n"+requestID)
+	header.Set(common2.RequestIdKey, requestID)
+	header.Set(signedUserHeader, id+"."+hex.EncodeToString(mac.Sum(nil)))
+}
+
 // RequestSigner is an adaptor that signs every upstream request it sends.
 // The request senders call it last, after the header overrides; it may
 // change only the headers and the URL query.
@@ -640,6 +668,7 @@ type WebSocketPreparer interface {
 // request context, and reports a rejected handshake as a *types.NewAPIError
 // carrying the upstream status code (types.NewError preserves it).
 func DoWssRequest(a Adaptor, c *gin.Context, info *common.RelayInfo, requestBody io.Reader) (*websocket.Conn, error) {
+	common2.SetContextKey(c, appconstant.ContextKeyUpstreamResponseSource, "")
 	if preparer, ok := a.(WebSocketPreparer); ok {
 		if err := preparer.PrepareWebSocket(c, info); err != nil {
 			return nil, err
@@ -650,9 +679,11 @@ func DoWssRequest(a Adaptor, c *gin.Context, info *common.RelayInfo, requestBody
 		return nil, fmt.Errorf("get request url failed: %w", err)
 	}
 	fullRequestURL = toWebSocketURL(fullRequestURL)
-	if targetURL, parseErr := url.Parse(fullRequestURL); parseErr == nil {
-		common2.SetContextKey(c, appconstant.ContextKeyUpstreamRequestOrigin, targetURL.Scheme+"://"+targetURL.Host)
+	targetURL, err := url.Parse(fullRequestURL)
+	if err != nil {
+		return nil, fmt.Errorf("get request url failed: %w", err)
 	}
+	common2.SetContextKey(c, appconstant.ContextKeyUpstreamRequestOrigin, targetURL.Scheme+"://"+targetURL.Host)
 	targetHeader := http.Header{}
 	err = a.SetupRequestHeader(c, &targetHeader, info)
 	if err != nil {
@@ -671,10 +702,6 @@ func DoWssRequest(a Adaptor, c *gin.Context, info *common.RelayInfo, requestBody
 	targetHeader.Set("Content-Type", c.Request.Header.Get("Content-Type"))
 	prepareResponsesWebsocketHeaders(c, info, targetHeader)
 	if _, signs := a.(RequestSigner); signs {
-		targetURL, parseErr := url.Parse(fullRequestURL)
-		if parseErr != nil {
-			return nil, fmt.Errorf("get request url failed: %w", parseErr)
-		}
 		if err = signUpstreamRequest(a, c, info, http.MethodGet, targetURL, targetHeader); err != nil {
 			return nil, err
 		}
@@ -687,8 +714,10 @@ func DoWssRequest(a Adaptor, c *gin.Context, info *common.RelayInfo, requestBody
 	if info.ChannelSetting.TLSInsecureSkipVerify {
 		dialer.TLSClientConfig = common2.InsecureTLSConfig
 	}
+	applyCPAUserLogHeader(c, targetURL, targetHeader.Get("Host"), targetHeader)
 	targetConn, resp, err := dialer.DialContext(c.Request.Context(), fullRequestURL, targetHeader)
 	if resp != nil {
+		service.CaptureUpstreamResponseSource(c, resp, info.ChannelSetting.TLSInsecureSkipVerify)
 		for name, values := range resp.Header {
 			service.ShouldCopyUpstreamHeader(c, name, values)
 		}
@@ -749,6 +778,7 @@ func keepUpstreamRedirectResponse(_ *http.Request, _ []*http.Request) error {
 }
 
 func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http.Response, error) {
+	common2.SetContextKey(c, appconstant.ContextKeyUpstreamResponseSource, "")
 	client, err := service.GetHttpClientWithProxySettings(info.ChannelSetting.Proxy, info.ChannelSetting)
 	if err != nil {
 		targetURL := ""
@@ -785,6 +815,7 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	}
 
 	common2.SetContextKey(c, appconstant.ContextKeyUpstreamRequestOrigin, req.URL.Scheme+"://"+req.URL.Host)
+	applyCPAUserLogHeader(c, req.URL, req.Host, req.Header)
 	resp, err := relayClient.Do(req)
 	if err != nil {
 		logger.LogError(c, common2.LogText("do request failed: %s", common2.MaskSensitiveInfo(err.Error(), common2.UpstreamAddresses(c)...)))
@@ -813,6 +844,7 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 			resp.Proto)
 	}
 
+	service.CaptureUpstreamResponseSource(c, resp, info.ChannelSetting.TLSInsecureSkipVerify)
 	if upID := strings.TrimSpace(resp.Header.Get(common2.RequestIdKey)); upID != "" {
 		c.Set(common2.UpstreamRequestIdKey, upID)
 	} else if upID := strings.TrimSpace(resp.Header.Get("X-CPA-TRACE-ID")); upID != "" {

@@ -1,6 +1,10 @@
 package service
 
 import (
+	"net/http"
+	"net/url"
+	"path"
+	"strings"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -14,6 +18,70 @@ import (
 	"github.com/bytedance/gopkg/util/gopool"
 	"github.com/gin-gonic/gin"
 )
+
+const LogErrorSourceNewAPI = "new_api"
+
+// CaptureUpstreamResponseSource records the peer that answered, not who
+// authored an error relayed through that peer.
+func CaptureUpstreamResponseSource(c *gin.Context, resp *http.Response, tlsInsecureSkipVerify bool) {
+	source := "upstream"
+	if strings.TrimSpace(resp.Header.Get("X-CPA-TRACE-ID")) != "" {
+		source = "cpa"
+	} else if resp.Request != nil && resp.Request.URL != nil {
+		target := resp.Request.URL
+		if IsConfiguredCPATarget(target) {
+			source = "cpa"
+		} else if !tlsInsecureSkipVerify && (target.Scheme == "https" || target.Scheme == "wss") && (target.Port() == "" || target.Port() == "443") {
+			switch strings.ToLower(target.Hostname()) {
+			case "api.openai.com", "chatgpt.com", "api.anthropic.com",
+				"generativelanguage.googleapis.com", "aiplatform.googleapis.com",
+				"api.x.ai", "api.deepseek.com", "api.elevenlabs.io":
+				source = "official"
+			}
+		}
+	}
+	common.SetContextKey(c, constant.ContextKeyUpstreamResponseSource, source)
+}
+
+// Before CPA selects a credential it can return an error with no trace ID.
+// Match the configured service, including its path on shared proxy hosts.
+func IsConfiguredCPATarget(target *url.URL) bool {
+	common.OptionMapRWMutex.RLock()
+	base := common.OptionMap["CliproxyAPIBaseURL"]
+	common.OptionMapRWMutex.RUnlock()
+	cpa, err := url.Parse(strings.TrimSpace(base))
+	if err != nil || cpa.Host == "" || !strings.EqualFold(target.Host, cpa.Host) {
+		return false
+	}
+	scheme := target.Scheme
+	switch scheme {
+	case "ws":
+		scheme = "http"
+	case "wss":
+		scheme = "https"
+	}
+	if cpa.Scheme != scheme {
+		return false
+	}
+	prefix := strings.TrimRight(path.Clean("/"+strings.TrimLeft(cpa.Path, "/")), "/")
+	targetPath := path.Clean("/" + strings.TrimLeft(target.Path, "/"))
+	return targetPath == prefix || strings.HasPrefix(targetPath, prefix+"/")
+}
+
+func relayLogErrorSource(c *gin.Context, err *types.NewAPIError) string {
+	kind := RelayErrorSource(err)
+	if kind == "local" || kind == "channel" {
+		return LogErrorSourceNewAPI
+	}
+	// A WebSocket upgrade can fail with an actual HTTP response.
+	if peer := common.GetContextKeyString(c, constant.ContextKeyUpstreamResponseSource); peer != "" {
+		return peer
+	}
+	if kind == "transport" {
+		return LogErrorSourceNewAPI
+	}
+	return "unknown"
+}
 
 type RelayRetryOptions struct {
 	SameUpstream bool
@@ -105,6 +173,7 @@ func RecordRelayErrorLog(c *gin.Context, channelId int, err *types.NewAPIError, 
 	}
 	other.SetPublic("error_type", err.GetErrorType())
 	other.SetPublic("error_code", err.GetErrorCode())
+	other.SetAdmin("error_source", relayLogErrorSource(c, err))
 	other.SetPublic("status_code", err.StatusCode)
 	content := err.MaskSensitiveErrorWithStatusCode(common.UpstreamAddresses(c)...)
 	if err.GetErrorCode() == types.ErrorCodeUpstreamModelCapacity {

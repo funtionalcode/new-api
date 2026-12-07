@@ -232,8 +232,10 @@ export type RequestPluginAdminStep = {
 }
 
 export interface LogOtherData {
+  error_type?: string
   typesafe?: TypeSafeEvaluationResult[]
   admin_info?: {
+    error_source?: string
     upstream_error?: string
     typesafe_exchange?: TypeSafeExchange
     typesafe?: TypeSafeEvaluationResult[]

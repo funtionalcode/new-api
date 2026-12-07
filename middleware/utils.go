@@ -12,6 +12,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	pluginruntime "github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 )
 
@@ -89,6 +90,7 @@ func recordMiddlewareErrorLog(c *gin.Context, statusCode int, message string, er
 		"error_code":  errorCode,
 		"status_code": statusCode,
 	})
+	other.SetAdmin("error_source", service.LogErrorSourceNewAPI)
 	if c.Request != nil && c.Request.URL != nil {
 		other.SetPublic("request_path", c.Request.URL.Path)
 	}
