@@ -2,6 +2,7 @@ package channel
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -530,9 +531,10 @@ func applyLocalRequestIDHeaders(c *gin.Context, header http.Header) {
 }
 
 func applyCPAUserLogHeader(c *gin.Context, target *url.URL, host string, header http.Header) {
-	const userHeader = "X-New-Api-User-Id"
+	const userIDHeader = "X-New-Api-User-Id"
+	const userNameHeader = "X-New-Api-User-Name"
 	for name := range header {
-		if strings.EqualFold(name, userHeader) || strings.EqualFold(name, "X-New-Api-Log-User") {
+		if strings.EqualFold(name, userIDHeader) || strings.EqualFold(name, userNameHeader) || strings.EqualFold(name, "X-New-Api-Log-User") {
 			delete(header, name)
 		}
 	}
@@ -540,7 +542,10 @@ func applyCPAUserLogHeader(c *gin.Context, target *url.URL, host string, header 
 	if userID <= 0 || (host != "" && !strings.EqualFold(host, target.Host)) || !service.IsConfiguredCPATarget(target) {
 		return
 	}
-	header.Set(userHeader, strconv.Itoa(userID))
+	header.Set(userIDHeader, strconv.Itoa(userID))
+	if username := c.GetString(string(appconstant.ContextKeyUserName)); username != "" {
+		header.Set(userNameHeader, base64.RawURLEncoding.EncodeToString([]byte(username)))
+	}
 }
 
 // RequestSigner is an adaptor that signs every upstream request it sends.

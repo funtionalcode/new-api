@@ -43,27 +43,35 @@ func TestCPAUserLogHeaderDoesNotLeaveConfiguredGateway(t *testing.T) {
 		appcommon.OptionMapRWMutex.Unlock()
 	})
 	for _, tc := range []struct {
-		target string
-		host   string
-		userID int
-		want   string
+		target          string
+		host            string
+		userID          int
+		username        string
+		wantID          string
+		wantEncodedName string
 	}{
-		{target: "https://gateway.example/cpa/v1/chat/completions", userID: 42, want: "42"},
-		{target: "wss://gateway.example/cpa/v1/responses", userID: 42, want: "42"},
-		{target: "https://gateway.example/cpa/../outside", userID: 42},
-		{target: "https://gateway.example/cpa/v1/responses", host: "other.example", userID: 42},
-		{target: "https://gateway.example/cpa/v1/responses"},
-		{target: "https://api.openai.com/v1/chat/completions", userID: 42},
+		{target: "https://gateway.example/cpa/v1/chat/completions", userID: 42, username: "\u5c0f\u660e", wantID: "42", wantEncodedName: "5bCP5piO"},
+		{target: "wss://gateway.example/cpa/v1/responses", userID: 42, username: "alice", wantID: "42", wantEncodedName: "YWxpY2U"},
+		{target: "https://gateway.example/cpa/../outside", userID: 42, username: "alice"},
+		{target: "https://gateway.example/cpa/v1/responses", host: "other.example", userID: 42, username: "alice"},
+		{target: "https://gateway.example/cpa/v1/responses", username: "alice"},
+		{target: "https://api.openai.com/v1/chat/completions", userID: 42, username: "alice"},
 	} {
 		t.Run(tc.target+tc.host, func(t *testing.T) {
 			c, _ := gin.CreateTestContext(httptest.NewRecorder())
 			c.Set(string(constant.ContextKeyUserId), tc.userID)
+			c.Set(string(constant.ContextKeyUserName), tc.username)
 			target, err := url.Parse(tc.target)
 			require.NoError(t, err)
-			headers := http.Header{"x-new-api-log-user": {"forged"}, "X-New-Api-User-Id": {"99"}}
+			headers := http.Header{
+				"x-new-api-log-user": {"forged"}, "X-New-Api-User-Id": {"99"},
+				"x-new-api-user-name": {"forged"}, "X-New-Api-User-Name": {"also-forged"},
+			}
 			applyCPAUserLogHeader(c, target, tc.host, headers)
 			assert.NotContains(t, headers, "x-new-api-log-user")
-			assert.Equal(t, tc.want, headers.Get("X-New-Api-User-Id"))
+			assert.NotContains(t, headers, "x-new-api-user-name")
+			assert.Equal(t, tc.wantID, headers.Get("X-New-Api-User-Id"))
+			assert.Equal(t, tc.wantEncodedName, headers.Get("X-New-Api-User-Name"))
 		})
 	}
 }
