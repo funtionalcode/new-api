@@ -2,16 +2,12 @@ package channel
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -534,26 +530,17 @@ func applyLocalRequestIDHeaders(c *gin.Context, header http.Header) {
 }
 
 func applyCPAUserLogHeader(c *gin.Context, target *url.URL, host string, header http.Header) {
-	const signedUserHeader = "X-New-Api-Log-User"
+	const userHeader = "X-New-Api-User-Id"
 	for name := range header {
-		if strings.EqualFold(name, signedUserHeader) || strings.EqualFold(name, "X-New-Api-User-Id") {
+		if strings.EqualFold(name, userHeader) || strings.EqualFold(name, "X-New-Api-Log-User") {
 			delete(header, name)
 		}
 	}
-	secret := os.Getenv("CPA_NEW_API_LOG_SECRET")
 	userID := c.GetInt(string(appconstant.ContextKeyUserId))
-	requestID := c.GetString(common2.RequestIdKey)
-	if secret == "" || userID <= 0 || requestID == "" {
+	if userID <= 0 || (host != "" && !strings.EqualFold(host, target.Host)) || !service.IsConfiguredCPATarget(target) {
 		return
 	}
-	if (host != "" && !strings.EqualFold(host, target.Host)) || !service.IsConfiguredCPATarget(target) {
-		return
-	}
-	id := strconv.Itoa(userID)
-	mac := hmac.New(sha256.New, []byte(secret))
-	_, _ = io.WriteString(mac, id+"\n"+requestID)
-	header.Set(common2.RequestIdKey, requestID)
-	header.Set(signedUserHeader, id+"."+hex.EncodeToString(mac.Sum(nil)))
+	header.Set(userHeader, strconv.Itoa(userID))
 }
 
 // RequestSigner is an adaptor that signs every upstream request it sends.
