@@ -97,6 +97,61 @@ func TestPrepareResponsesRequestDeepSeekEffectiveReasoning(t *testing.T) {
 	}
 }
 
+func TestPrepareResponsesRequestQwen4History(t *testing.T) {
+	const raw = `{"model":"qwen4","stream":true,"reasoning":{"effort":"low"},"tools":[{"type":"function","name":"existing"}],"input":[
+		{"type":"message","role":"user","content":[{"type":"input_image","image_url":"data:image/png;base64,AAAA"}]},
+		{"type":"reasoning","summary":null,"encrypted_content":"opaque"},
+		{"type":"reasoning","summary":[{"type":"summary_text","text":"可见摘要"}]},
+		{"role":"assistant","content":[{"type":"output_text","text":"上一轮回答"}]},
+		{"type":"additional_tools","role":"developer","tools":[{"type":"function","name":"lookup"}]},
+		{"type":"function_call","name":"lookup","arguments":"{}","call_id":"c1"},
+		{"type":"function_call_output","call_id":"c1","output":"已找到"}
+	]}`
+	for _, tc := range []struct {
+		name, upstream string
+		passthrough    bool
+		wantCompat     bool
+	}{
+		{name: "qwen4", upstream: "qwen4-35b-a3b-uncensored", wantCompat: true},
+		{name: "qwen4 passthrough", upstream: "qwen4-35b-a3b-uncensored", passthrough: true, wantCompat: true},
+		{name: "unrelated upstream", upstream: "other-model"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(raw))
+			c.Request.Header.Set("Content-Type", "application/json")
+			t.Cleanup(func() { common.CleanupBodyStorage(c) })
+			c.Set("model_mapping", `{"qwen4":"`+tc.upstream+`"}`)
+			common.SetContextKey(c, constant.ContextKeyOriginalModel, "qwen4")
+			common.SetContextKey(c, constant.ContextKeyChannelType, constant.ChannelTypeOpenAI)
+			common.SetContextKey(c, constant.ContextKeyChannelSetting, dto.ChannelSettings{PassThroughBodyEnabled: tc.passthrough})
+			var req dto.OpenAIResponsesRequest
+			require.NoError(t, common.Unmarshal([]byte(raw), &req))
+			info := relaycommon.GenRelayInfoResponses(c, &req)
+			_, body, closer, apiErr := PrepareResponsesRequest(c, info, &req)
+			require.Nil(t, apiErr)
+			t.Cleanup(func() { assert.NoError(t, closer.Close()) })
+			wire, err := io.ReadAll(body)
+			require.NoError(t, err)
+			if !tc.wantCompat {
+				assert.JSONEq(t, gjson.Get(raw, "input").Raw, gjson.GetBytes(wire, "input").Raw)
+				return
+			}
+			assert.True(t, gjson.GetBytes(wire, "stream").Bool())
+			assert.Equal(t, "low", gjson.GetBytes(wire, "reasoning.effort").String())
+			assert.Equal(t, "data:image/png;base64,AAAA", gjson.GetBytes(wire, "input.0.content.0.image_url").String())
+			assert.Equal(t, int64(5), gjson.GetBytes(wire, "input.#").Int())
+			assert.Equal(t, "可见摘要", gjson.GetBytes(wire, "input.1.content.0.text").String())
+			assert.Equal(t, "message", gjson.GetBytes(wire, "input.2.type").String())
+			assert.Equal(t, "上一轮回答", gjson.GetBytes(wire, "input.2.content.0.text").String())
+			assert.Equal(t, "c1", gjson.GetBytes(wire, "input.3.call_id").String())
+			assert.Equal(t, "已找到", gjson.GetBytes(wire, "input.4.output").String())
+			assert.Equal(t, "existing", gjson.GetBytes(wire, "tools.0.name").String())
+			assert.Equal(t, "lookup", gjson.GetBytes(wire, "tools.1.name").String())
+		})
+	}
+}
+
 // finalizedEgressPlugin rejects a body whose first input item is reasoning,
 // which only the DeepSeek finalizer adds to the test request.
 const finalizedEgressPlugin = `export const meta = {apiVersion: 1, key: "rp-finalized-egress", name: "Finalized egress", version: "1.0.0", author: {name: "Test"}};

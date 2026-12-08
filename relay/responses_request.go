@@ -2,9 +2,11 @@ package relay
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -69,6 +71,82 @@ func sanitizeResponsesPayload(payload []byte) ([]byte, error) {
 	return sjson.SetRawBytes(payload, "input", cleaned)
 }
 
+// llama.cpp 只接受带明文的 reasoning，并从顶层 tools 读取工具声明。
+func normalizeQwen4ResponsesPayload(payload []byte) ([]byte, error) {
+	input := gjson.GetBytes(payload, "input")
+	if !input.IsArray() {
+		return payload, nil
+	}
+	items := make([]json.RawMessage, 0)
+	var tools []json.RawMessage
+	changed := false
+	for _, item := range input.Array() {
+		raw := []byte(item.Raw)
+		var err error
+		switch item.Get("type").String() {
+		case "reasoning":
+			if item.Get("content.0.text").Type != gjson.String {
+				var summary []string
+				for _, part := range item.Get("summary").Array() {
+					if part.Get("type").String() == "summary_text" && part.Get("text").String() != "" {
+						summary = append(summary, part.Get("text").String())
+					}
+				}
+				changed = true
+				if len(summary) == 0 {
+					// 不可解读的推理历史没有可转发的内容；相邻消息照常保留。
+					continue
+				}
+				raw, err = sjson.SetBytes(raw, "content", []map[string]string{
+					{"type": "reasoning_text", "text": strings.Join(summary, "\n")},
+				})
+				if err != nil {
+					return nil, err
+				}
+			}
+			if !item.Get("summary").IsArray() {
+				raw, err = sjson.SetRawBytes(raw, "summary", []byte("[]"))
+				changed = true
+			}
+		case "additional_tools":
+			for _, tool := range item.Get("tools").Array() {
+				tools = append(tools, json.RawMessage(tool.Raw))
+			}
+			changed = true
+			continue
+		case "":
+			if item.Get("role").String() == "assistant" && item.Get("content").Exists() {
+				raw, err = sjson.SetBytes(raw, "type", "message")
+				changed = true
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, raw)
+	}
+	if !changed {
+		return payload, nil
+	}
+	inputJSON, err := common.Marshal(items)
+	if err != nil {
+		return nil, err
+	}
+	payload, err = sjson.SetRawBytes(payload, "input", inputJSON)
+	if err != nil || len(tools) == 0 {
+		return payload, err
+	}
+	var mergedTools []json.RawMessage
+	for _, tool := range gjson.GetBytes(payload, "tools").Array() {
+		mergedTools = append(mergedTools, json.RawMessage(tool.Raw))
+	}
+	toolsJSON, err := common.Marshal(append(mergedTools, tools...))
+	if err != nil {
+		return nil, err
+	}
+	return sjson.SetRawBytes(payload, "tools", toolsJSON)
+}
+
 // PrepareResponsesRequest applies the same model, conversion and channel rules
 // for HTTP and WebSocket requests. The caller closes closer after the attempt;
 // passthrough bodies remain owned by the incoming request's BodyStorage.
@@ -101,6 +179,8 @@ func PrepareResponsesRequest(c *gin.Context, info *relaycommon.RelayInfo, req *d
 		return nil, nil, nil, types.NewError(fmt.Errorf("invalid api type: %d", info.ApiType), types.ErrorCodeInvalidApiType, types.ErrOptionWithSkipRetry())
 	}
 	adaptor.Init(info)
+	qwen4Responses := info.RelayMode == relayconstant.RelayModeResponses &&
+		info.OriginModelName == "qwen4" && info.UpstreamModelName == "qwen4-35b-a3b-uncensored"
 	if info.ChannelType != constant.ChannelTypeCursor && (model_setting.GetGlobalSettings().PassThroughRequestEnabled || info.ChannelSetting.PassThroughBodyEnabled) {
 		storage, err := common.GetBodyStorage(c)
 		if err != nil {
@@ -113,7 +193,7 @@ func PrepareResponsesRequest(c *gin.Context, info *relaycommon.RelayInfo, req *d
 		if err != nil {
 			return nil, nil, nil, types.NewError(err, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
 		}
-		if needsSanitize {
+		if needsSanitize || (qwen4Responses && gjson.ParseBytes(req.Input).IsArray()) {
 			payload, err := storage.Bytes()
 			if err != nil {
 				return nil, nil, nil, types.NewError(err, types.ErrorCodeReadRequestBodyFailed, types.ErrOptionWithSkipRetry())
@@ -121,6 +201,12 @@ func PrepareResponsesRequest(c *gin.Context, info *relaycommon.RelayInfo, req *d
 			payload, err = sanitizeResponsesPayload(payload)
 			if err != nil {
 				return nil, nil, nil, types.NewError(err, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
+			}
+			if qwen4Responses {
+				payload, err = normalizeQwen4ResponsesPayload(payload)
+				if err != nil {
+					return nil, nil, nil, newConvertRequestFailedError(c, info, err)
+				}
 			}
 			body, closer, err := relaycommon.NewOutboundJSONBody(payload)
 			if err != nil {
@@ -157,6 +243,12 @@ func PrepareResponsesRequest(c *gin.Context, info *relaycommon.RelayInfo, req *d
 	}
 	if finalizer, ok := adaptor.(relaychannel.ResponsesRequestFinalizer); ok {
 		jsonData, err = finalizer.FinalizeResponsesRequest(info, jsonData)
+		if err != nil {
+			return nil, nil, nil, newConvertRequestFailedError(c, info, err)
+		}
+	}
+	if qwen4Responses {
+		jsonData, err = normalizeQwen4ResponsesPayload(jsonData)
 		if err != nil {
 			return nil, nil, nil, newConvertRequestFailedError(c, info, err)
 		}
