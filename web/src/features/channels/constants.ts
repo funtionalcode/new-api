@@ -38,6 +38,7 @@ export const CHANNEL_TYPE_TYPESAFE = 66
 export const CHANNEL_TYPE_VLLM = 67
 
 export const CHANNEL_TYPE_SGLANG = 68
+export const CHANNEL_TYPE_QWEN = 69
 
 export const CHANNEL_TYPES = {
   0: 'Unknown',
@@ -105,6 +106,7 @@ export const CHANNEL_TYPES = {
   66: 'TypeSafe',
   67: 'vLLM',
   68: 'SGLang',
+  [CHANNEL_TYPE_QWEN]: 'Qwen',
 } as const
 
 export type ChannelProviderPresentation = {
@@ -188,6 +190,9 @@ export const CHANNEL_PROVIDER_PRESENTATION: Partial<
   },
   67: { descriptionKey: 'Connect to self-hosted models served by vLLM' },
   68: { descriptionKey: 'Connect to self-hosted models served by SGLang' },
+  [CHANNEL_TYPE_QWEN]: {
+    descriptionKey: 'Connect to the OpenAI API or compatible services',
+  },
   58: { descriptionKey: 'Access Codex using ChatGPT subscription credentials' },
   59: { descriptionKey: 'Mimo' },
   63: { descriptionKey: 'Cursor' },
@@ -201,7 +206,7 @@ export const CHANNEL_PROVIDER_PRESENTATION: Partial<
 const CHANNEL_TYPE_DISPLAY_ORDER: number[] = [
   1, 14, 33, 24, 43, 3, 41, 48, 62, 63, 60, 64, 42, 34, 20, 4, 40, 27, 25, 17,
   26, 15, 46, 23, 18, 45, 31, 35, 59, 65, 66, 49, 19, 47, 37, 38, 39, 11, 8, 57,
-  61, 22, 21, 44, 2, 5, 36, 50, 51, 52, 53, 54, 55, 56, 58, 67, 68,
+  61, 22, 21, 44, 2, 5, 36, 50, 51, 52, 53, 54, 55, 56, 58, 67, 68, 69,
 ]
 
 export const CHANNEL_TYPE_OPTIONS: { value: number; label: string }[] = (() => {
@@ -542,6 +547,7 @@ export const MODEL_FETCHABLE_TYPES = new Set([
   66,
   CHANNEL_TYPE_VLLM,
   CHANNEL_TYPE_SGLANG,
+  CHANNEL_TYPE_QWEN,
 ])
 
 // A plugin channel relays the formats its plugin's routes serve, so it takes
@@ -556,6 +562,7 @@ export const FIELD_PASSTHROUGH_TYPES = new Set([
   CHANNEL_TYPE_TASK_PLUGIN,
   CHANNEL_TYPE_VLLM,
   CHANNEL_TYPE_SGLANG,
+  CHANNEL_TYPE_QWEN,
 ])
 
 export const OPENAI_FIELD_PASSTHROUGH_TYPES = new Set([
@@ -567,6 +574,7 @@ export const OPENAI_FIELD_PASSTHROUGH_TYPES = new Set([
   CHANNEL_TYPE_TASK_PLUGIN,
   CHANNEL_TYPE_VLLM,
   CHANNEL_TYPE_SGLANG,
+  CHANNEL_TYPE_QWEN,
 ])
 
 export const CLAUDE_FIELD_PASSTHROUGH_TYPES = new Set([

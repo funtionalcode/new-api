@@ -6690,6 +6690,7 @@
     "Setup upstream headers": "Настройка заголовков апстрима",
     "Setup: three groups and one override matrix cell.": "Настройка: три группы и одна ячейка матрицы переопределений.",
     "Setup: three groups and one override rule.": "Настройка: три группы и одно правило переопределения.",
+    "Qwen": "Qwen",
     "SGLang": "SGLang",
     "SGLang API key, or EMPTY if authentication is disabled": "API-ключ SGLang или EMPTY, если аутентификация отключена",
     "SGLang channel base URL cannot be empty": "Базовый URL канала SGLang не может быть пустым",

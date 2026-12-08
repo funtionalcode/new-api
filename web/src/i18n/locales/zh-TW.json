@@ -6690,6 +6690,7 @@
     "Setup upstream headers": "設定上游請求標頭",
     "Setup: three groups and one override matrix cell.": "設定：三個分組和一個覆蓋矩陣單元格。",
     "Setup: three groups and one override rule.": "設定：三個分組和一條覆蓋規則。",
+    "Qwen": "Qwen",
     "SGLang": "SGLang",
     "SGLang API key, or EMPTY if authentication is disabled": "SGLang API 金鑰，未啟用驗證時填 EMPTY",
     "SGLang channel base URL cannot be empty": "SGLang 渠道的服務位址不可為空",

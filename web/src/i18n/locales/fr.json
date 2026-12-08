@@ -6690,6 +6690,7 @@
     "Setup upstream headers": "Configurer les en-têtes amont",
     "Setup: three groups and one override matrix cell.": "Configuration : trois groupes et une cellule de matrice.",
     "Setup: three groups and one override rule.": "Configuration : trois groupes et une règle de remplacement.",
+    "Qwen": "Qwen",
     "SGLang": "SGLang",
     "SGLang API key, or EMPTY if authentication is disabled": "Clé API SGLang, ou EMPTY si l’authentification est désactivée",
     "SGLang channel base URL cannot be empty": "L’URL de base du canal SGLang ne peut pas être vide",

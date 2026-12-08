@@ -717,6 +717,9 @@ func validateChannel(channel *model.Channel, isAdd bool) error {
 	if channel.Type == constant.ChannelTypeSGLang && strings.TrimSpace(channel.GetBaseURL()) == "" {
 		return fmt.Errorf("SGLang channel base URL cannot be empty")
 	}
+	if channel.Type == constant.ChannelTypeQwen && strings.TrimSpace(channel.GetBaseURL()) == "" {
+		return common.NewMessage("Base URL is required for this channel type")
+	}
 
 	// 如果是添加操作，检查 channel 和 key 是否为空
 	if isAdd {

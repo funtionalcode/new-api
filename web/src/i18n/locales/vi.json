@@ -6690,6 +6690,7 @@
     "Setup upstream headers": "Thiết lập header upstream",
     "Setup: three groups and one override matrix cell.": "Thiết lập: ba nhóm và một ô ma trận ghi đè.",
     "Setup: three groups and one override rule.": "Thiết lập: ba nhóm và một quy tắc ghi đè.",
+    "Qwen": "Qwen",
     "SGLang": "SGLang",
     "SGLang API key, or EMPTY if authentication is disabled": "Khóa API SGLang, hoặc EMPTY nếu đã tắt xác thực",
     "SGLang channel base URL cannot be empty": "URL cơ sở của kênh SGLang không được để trống",

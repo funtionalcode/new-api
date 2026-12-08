@@ -72,7 +72,7 @@ func sanitizeResponsesPayload(payload []byte) ([]byte, error) {
 }
 
 // llama.cpp 只接受带明文的 reasoning，并从顶层 tools 读取工具声明。
-func normalizeQwen4ResponsesPayload(payload []byte) ([]byte, error) {
+func normalizeQwenResponsesPayload(payload []byte) ([]byte, error) {
 	input := gjson.GetBytes(payload, "input")
 	if !input.IsArray() {
 		return payload, nil
@@ -179,8 +179,7 @@ func PrepareResponsesRequest(c *gin.Context, info *relaycommon.RelayInfo, req *d
 		return nil, nil, nil, types.NewError(fmt.Errorf("invalid api type: %d", info.ApiType), types.ErrorCodeInvalidApiType, types.ErrOptionWithSkipRetry())
 	}
 	adaptor.Init(info)
-	qwen4Responses := info.RelayMode == relayconstant.RelayModeResponses &&
-		info.OriginModelName == "qwen4" && info.UpstreamModelName == "qwen4-35b-a3b-uncensored"
+	qwenResponses := info.RelayMode == relayconstant.RelayModeResponses && info.ChannelType == constant.ChannelTypeQwen
 	if info.ChannelType != constant.ChannelTypeCursor && (model_setting.GetGlobalSettings().PassThroughRequestEnabled || info.ChannelSetting.PassThroughBodyEnabled) {
 		storage, err := common.GetBodyStorage(c)
 		if err != nil {
@@ -193,7 +192,7 @@ func PrepareResponsesRequest(c *gin.Context, info *relaycommon.RelayInfo, req *d
 		if err != nil {
 			return nil, nil, nil, types.NewError(err, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
 		}
-		if needsSanitize || (qwen4Responses && gjson.ParseBytes(req.Input).IsArray()) {
+		if needsSanitize || (qwenResponses && gjson.ParseBytes(req.Input).IsArray()) {
 			payload, err := storage.Bytes()
 			if err != nil {
 				return nil, nil, nil, types.NewError(err, types.ErrorCodeReadRequestBodyFailed, types.ErrOptionWithSkipRetry())
@@ -202,8 +201,8 @@ func PrepareResponsesRequest(c *gin.Context, info *relaycommon.RelayInfo, req *d
 			if err != nil {
 				return nil, nil, nil, types.NewError(err, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
 			}
-			if qwen4Responses {
-				payload, err = normalizeQwen4ResponsesPayload(payload)
+			if qwenResponses {
+				payload, err = normalizeQwenResponsesPayload(payload)
 				if err != nil {
 					return nil, nil, nil, newConvertRequestFailedError(c, info, err)
 				}
@@ -247,8 +246,8 @@ func PrepareResponsesRequest(c *gin.Context, info *relaycommon.RelayInfo, req *d
 			return nil, nil, nil, newConvertRequestFailedError(c, info, err)
 		}
 	}
-	if qwen4Responses {
-		jsonData, err = normalizeQwen4ResponsesPayload(jsonData)
+	if qwenResponses {
+		jsonData, err = normalizeQwenResponsesPayload(jsonData)
 		if err != nil {
 			return nil, nil, nil, newConvertRequestFailedError(c, info, err)
 		}

@@ -66,6 +66,7 @@ const (
 	ChannelTypeTypeSafe       = 66
 	ChannelTypeVLLM           = 67
 	ChannelTypeSGLang         = 68
+	ChannelTypeQwen           = 69
 	ChannelTypeDummy          // this one is only for count, do not add any channel after this
 
 )
@@ -142,6 +143,7 @@ var ChannelBaseURLs = []string{
 	"https://api.typesafe.ai",                   //66
 	"",                                          //67
 	"",                                          //68
+	"",                                          //69
 }
 
 func GetChannelBaseURL(channelType int) string {
@@ -217,6 +219,7 @@ var ChannelTypeNames = map[int]string{
 	ChannelTypeTypeSafe:       "TypeSafe",
 	ChannelTypeVLLM:           "vLLM",
 	ChannelTypeSGLang:         "SGLang",
+	ChannelTypeQwen:           "Qwen",
 }
 
 func GetChannelTypeName(channelType int) string {

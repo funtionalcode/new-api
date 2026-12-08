@@ -97,8 +97,8 @@ func TestPrepareResponsesRequestDeepSeekEffectiveReasoning(t *testing.T) {
 	}
 }
 
-func TestPrepareResponsesRequestQwen4History(t *testing.T) {
-	const raw = `{"model":"qwen4","stream":true,"reasoning":{"effort":"low"},"tools":[{"type":"function","name":"existing"}],"input":[
+func TestPrepareResponsesRequestQwenHistory(t *testing.T) {
+	const raw = `{"model":"configured-alias","stream":true,"reasoning":{"effort":"low"},"tools":[{"type":"function","name":"existing"}],"input":[
 		{"type":"message","role":"user","content":[{"type":"input_image","image_url":"data:image/png;base64,AAAA"}]},
 		{"type":"reasoning","summary":null,"encrypted_content":"opaque"},
 		{"type":"reasoning","summary":[{"type":"summary_text","text":"可见摘要"}]},
@@ -108,22 +108,22 @@ func TestPrepareResponsesRequestQwen4History(t *testing.T) {
 		{"type":"function_call_output","call_id":"c1","output":"已找到"}
 	]}`
 	for _, tc := range []struct {
-		name, upstream string
-		passthrough    bool
-		wantCompat     bool
+		name        string
+		channelType int
+		passthrough bool
 	}{
-		{name: "qwen4", upstream: "qwen4-35b-a3b-uncensored", wantCompat: true},
-		{name: "qwen4 passthrough", upstream: "qwen4-35b-a3b-uncensored", passthrough: true, wantCompat: true},
-		{name: "unrelated upstream", upstream: "other-model"},
+		{name: "Qwen", channelType: constant.ChannelTypeQwen},
+		{name: "Qwen passthrough", channelType: constant.ChannelTypeQwen, passthrough: true},
+		{name: "OpenAI with same models", channelType: constant.ChannelTypeOpenAI},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, _ := gin.CreateTestContext(httptest.NewRecorder())
 			c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(raw))
 			c.Request.Header.Set("Content-Type", "application/json")
 			t.Cleanup(func() { common.CleanupBodyStorage(c) })
-			c.Set("model_mapping", `{"qwen4":"`+tc.upstream+`"}`)
-			common.SetContextKey(c, constant.ContextKeyOriginalModel, "qwen4")
-			common.SetContextKey(c, constant.ContextKeyChannelType, constant.ChannelTypeOpenAI)
+			c.Set("model_mapping", `{"configured-alias":"configured-upstream"}`)
+			common.SetContextKey(c, constant.ContextKeyOriginalModel, "configured-alias")
+			common.SetContextKey(c, constant.ContextKeyChannelType, tc.channelType)
 			common.SetContextKey(c, constant.ContextKeyChannelSetting, dto.ChannelSettings{PassThroughBodyEnabled: tc.passthrough})
 			var req dto.OpenAIResponsesRequest
 			require.NoError(t, common.Unmarshal([]byte(raw), &req))
@@ -133,9 +133,14 @@ func TestPrepareResponsesRequestQwen4History(t *testing.T) {
 			t.Cleanup(func() { assert.NoError(t, closer.Close()) })
 			wire, err := io.ReadAll(body)
 			require.NoError(t, err)
-			if !tc.wantCompat {
+			if tc.channelType == constant.ChannelTypeOpenAI {
 				assert.JSONEq(t, gjson.Get(raw, "input").Raw, gjson.GetBytes(wire, "input").Raw)
 				return
+			}
+			if tc.passthrough {
+				assert.Equal(t, "configured-alias", gjson.GetBytes(wire, "model").String())
+			} else {
+				assert.Equal(t, "configured-upstream", gjson.GetBytes(wire, "model").String())
 			}
 			assert.True(t, gjson.GetBytes(wire, "stream").Bool())
 			assert.Equal(t, "low", gjson.GetBytes(wire, "reasoning.effort").String())

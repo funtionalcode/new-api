@@ -6690,6 +6690,7 @@
     "Setup upstream headers": "アップストリームヘッダーを設定",
     "Setup: three groups and one override matrix cell.": "設定：3つのグループと1つのマトリクスセル。",
     "Setup: three groups and one override rule.": "設定：3つのグループと1つの上書きルール。",
+    "Qwen": "Qwen",
     "SGLang": "SGLang",
     "SGLang API key, or EMPTY if authentication is disabled": "SGLang API キー。認証が無効の場合は EMPTY",
     "SGLang channel base URL cannot be empty": "SGLang チャネルのベース URL は必須です",

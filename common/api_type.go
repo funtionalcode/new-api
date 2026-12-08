@@ -5,7 +5,7 @@ import "github.com/QuantumNous/new-api/constant"
 func ChannelType2APIType(channelType int) (int, bool) {
 	apiType := -1
 	switch channelType {
-	case constant.ChannelTypeOpenAI:
+	case constant.ChannelTypeOpenAI, constant.ChannelTypeQwen:
 		apiType = constant.APITypeOpenAI
 	case constant.ChannelTypeAnthropic:
 		apiType = constant.APITypeAnthropic
@@ -105,6 +105,9 @@ func ChannelType2APIType(channelType int) (int, bool) {
 }
 
 func SupportsResponsesCompact(channelType, apiType int) bool {
+	if channelType == constant.ChannelTypeQwen {
+		return false
+	}
 	switch apiType {
 	case constant.APITypeOpenAI,
 		constant.APITypeCodex,

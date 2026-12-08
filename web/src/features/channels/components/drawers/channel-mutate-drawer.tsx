@@ -153,6 +153,7 @@ import {
   CHANNEL_TYPE_TASK_PLUGIN,
   CHANNEL_TYPE_VLLM,
   CHANNEL_TYPE_SGLANG,
+  CHANNEL_TYPE_QWEN,
   CHANNEL_TYPE_WARNINGS,
   ERROR_MESSAGES,
   FIELD_PASSTHROUGH_TYPES,
@@ -4529,7 +4530,8 @@ export function ChannelMutateDrawer({
                       required={
                         currentType === CHANNEL_TYPE_TASK_PLUGIN ||
                         currentType === CHANNEL_TYPE_VLLM ||
-                        currentType === CHANNEL_TYPE_SGLANG
+                        currentType === CHANNEL_TYPE_SGLANG ||
+                        currentType === CHANNEL_TYPE_QWEN
                       }
                     >
                       {t('Base URL')}

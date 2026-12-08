@@ -61,6 +61,7 @@ export function getChannelTypeIcon(type: number): string {
     63: 'Cursor', // Cursor Cloud Agents
     67: 'Vllm',
     68: 'SGLang',
+    69: 'Qwen',
     3: 'Azure', // Azure
 
     // Anthropic

@@ -488,6 +488,7 @@ var streamSupportedChannels = map[int]bool{
 	constant.ChannelTypeNewAPI:         true,
 	constant.ChannelTypeVLLM:           true,
 	constant.ChannelTypeSGLang:         true,
+	constant.ChannelTypeQwen:           true,
 	constant.ChannelTypeTencent:        true,
 	constant.ChannelTypeCursor:         true,
 }
